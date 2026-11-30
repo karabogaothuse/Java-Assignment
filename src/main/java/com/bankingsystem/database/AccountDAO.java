@@ -17,7 +17,6 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 
-// DAO: Handles account database operations.
 public class AccountDAO {
 
     private final TransactionDAO transactionDAO;
@@ -45,41 +44,52 @@ public class AccountDAO {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
 
-        try (Connection connection = DatabaseConnection.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
+        try (Connection connection = DatabaseConnection.getConnection()) {
 
-            statement.setString(1, account.getAccountNumber());
-            statement.setString(2, account.getCustomer().getCustomerId());
-            statement.setString(3, getAccountType(account));
-            statement.setDouble(4, account.getBalance());
-            statement.setDouble(5, account.getOpeningDeposit());
-            statement.setString(6, account.getBranch());
+            connection.setAutoCommit(false);
 
-            if (account instanceof ChequeAccount chequeAccount) {
-                statement.setString(7, chequeAccount.getCompanyName());
-                statement.setString(8, chequeAccount.getCompanyAddress());
-            } else {
-                statement.setNull(7, java.sql.Types.VARCHAR);
-                statement.setNull(8, java.sql.Types.VARCHAR);
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+
+                statement.setString(1, account.getAccountNumber());
+                statement.setString(2, account.getCustomer().getCustomerId());
+                statement.setString(3, getAccountType(account));
+                statement.setDouble(4, account.getBalance());
+                statement.setDouble(5, account.getOpeningDeposit());
+                statement.setString(6, account.getBranch());
+
+                if (account instanceof ChequeAccount cheque) {
+                    statement.setString(7, cheque.getCompanyName());
+                    statement.setString(8, cheque.getCompanyAddress());
+                } else {
+                    statement.setNull(7, java.sql.Types.VARCHAR);
+                    statement.setNull(8, java.sql.Types.VARCHAR);
+                }
+
+                if (account.getLastInterestMonth() == null) {
+                    statement.setNull(9, java.sql.Types.VARCHAR);
+                } else {
+                    statement.setString(9, account.getLastInterestMonth().toString());
+                }
+
+                statement.executeUpdate();
+
+                for (Transaction transaction : account.getTransactions()) {
+                    transactionDAO.create(
+                            connection, account.getAccountNumber(), transaction
+                    );
+                }
+
+                connection.commit();
+
+            } catch (SQLException | RuntimeException e) {
+                connection.rollback();
+                throw e;
             }
-
-            if (account.getLastInterestMonth() == null) {
-                statement.setNull(9, java.sql.Types.VARCHAR);
-            } else {
-                statement.setString(9, account.getLastInterestMonth().toString());
-            }
-
-            statement.executeUpdate();
-        }
-
-        // Save the opening transaction if one was created.
-        for (Transaction transaction : account.getTransactions()) {
-            transactionDAO.create(account.getAccountNumber(), transaction);
         }
     }
 
-    public Account findByAccountNumber(String accountNumber,
-                                       Customer customer) throws SQLException {
+    public Account findByAccountNumber(
+            String accountNumber, Customer customer) throws SQLException {
 
         if (customer == null) {
             throw new IllegalArgumentException("Customer is required.");
@@ -97,7 +107,6 @@ public class AccountDAO {
             statement.setString(2, customer.getCustomerId());
 
             try (ResultSet result = statement.executeQuery()) {
-
                 if (result.next()) {
                     return mapAccount(result, customer);
                 }
@@ -127,20 +136,8 @@ public class AccountDAO {
             statement.setString(1, customer.getCustomerId());
 
             try (ResultSet result = statement.executeQuery()) {
-
                 while (result.next()) {
-
-                    String accountNumber = result.getString("account_number");
-
-                    Account existing = findLoadedAccount(
-                            customer, accountNumber
-                    );
-
-                    if (existing != null) {
-                        accounts.add(existing);
-                    } else {
-                        accounts.add(mapAccount(result, customer));
-                    }
+                    accounts.add(mapAccount(result, customer));
                 }
             }
         }
@@ -149,9 +146,16 @@ public class AccountDAO {
     }
 
     public boolean update(Account account) throws SQLException {
+        return update(account, List.of());
+    }
 
-        if (account == null) {
-            throw new IllegalArgumentException("Account is required.");
+    public boolean update(
+            Account account, List<Transaction> newTransactions) throws SQLException {
+
+        if (account == null || newTransactions == null) {
+            throw new IllegalArgumentException(
+                    "Account and transactions are required."
+            );
         }
 
         String sql = """
@@ -160,47 +164,59 @@ public class AccountDAO {
                 WHERE account_number = ?
                 """;
 
-        try (Connection connection = DatabaseConnection.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
+        try (Connection connection = DatabaseConnection.getConnection()) {
 
-            statement.setDouble(1, account.getBalance());
+            connection.setAutoCommit(false);
 
-            if (account.getLastInterestMonth() == null) {
-                statement.setNull(2, java.sql.Types.VARCHAR);
-            } else {
-                statement.setString(2, account.getLastInterestMonth().toString());
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+
+                statement.setDouble(1, account.getBalance());
+
+                if (account.getLastInterestMonth() == null) {
+                    statement.setNull(2, java.sql.Types.VARCHAR);
+                } else {
+                    statement.setString(2, account.getLastInterestMonth().toString());
+                }
+
+                statement.setString(3, account.getAccountNumber());
+
+                if (statement.executeUpdate() != 1) {
+                    connection.rollback();
+                    return false;
+                }
+
+                for (Transaction transaction : newTransactions) {
+                    transactionDAO.create(
+                            connection, account.getAccountNumber(), transaction
+                    );
+                }
+
+                connection.commit();
+                return true;
+
+            } catch (SQLException | RuntimeException e) {
+                connection.rollback();
+                throw e;
             }
-
-            statement.setString(3, account.getAccountNumber());
-
-            return statement.executeUpdate() == 1;
         }
     }
 
     public boolean delete(String accountNumber) throws SQLException {
 
-        String sql = """
-                DELETE FROM accounts
-                WHERE account_number = ?
-                """;
+        String sql = "DELETE FROM accounts WHERE account_number = ?";
 
         try (Connection connection = DatabaseConnection.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
 
             statement.setString(1, accountNumber);
-
             return statement.executeUpdate() == 1;
         }
     }
 
-    private Account mapAccount(ResultSet result,
-                               Customer customer) throws SQLException {
+    private Account mapAccount(ResultSet result, Customer customer)
+            throws SQLException {
 
         String accountNumber = result.getString("account_number");
-
-        if (!customer.getCustomerId().equals(result.getString("customer_id"))) {
-            throw new SQLException("Account belongs to a different customer.");
-        }
 
         String monthText = result.getString("last_interest_month");
 
@@ -222,19 +238,6 @@ public class AccountDAO {
                 lastInterestMonth,
                 transactions
         );
-    }
-
-    private Account findLoadedAccount(Customer customer,
-                                      String accountNumber) {
-
-        for (Account account : customer.getAccounts()) {
-
-            if (account.getAccountNumber().equals(accountNumber)) {
-                return account;
-            }
-        }
-
-        return null;
     }
 
     private String getAccountType(Account account) {

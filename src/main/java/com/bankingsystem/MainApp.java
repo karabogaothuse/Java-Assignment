@@ -5,13 +5,14 @@ import com.bankingsystem.boundary.AccountView;
 import com.bankingsystem.boundary.LoginView;
 import com.bankingsystem.controller.AccountController;
 import com.bankingsystem.controller.LoginController;
+import com.bankingsystem.database.DatabaseInitializer;
+import com.bankingsystem.database.SampleData;
 import com.bankingsystem.model.Customer;
 
 import javafx.application.Application;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
 
-// Main Class: Starts the JavaFX Banking System application.
 public class MainApp extends Application {
 
     private final LoginController loginController = new LoginController();
@@ -22,14 +23,23 @@ public class MainApp extends Application {
     @Override
     public void start(Stage stage) {
 
-        primaryStage = stage;
+        try {
+            DatabaseInitializer.initializeDatabase();
+            SampleData.load();
 
+        } catch (Exception e) {
+            e.printStackTrace();
+            throw new RuntimeException(
+                    "Could not initialize the banking system.", e
+            );
+        }
+
+        primaryStage = stage;
         primaryStage.setTitle("Banking System");
         primaryStage.setMinWidth(450);
         primaryStage.setMinHeight(500);
 
         showLogin();
-
         primaryStage.show();
     }
 
@@ -63,7 +73,6 @@ public class MainApp extends Application {
     }
 
     public static void main(String[] args) {
-
         launch(args);
     }
 }

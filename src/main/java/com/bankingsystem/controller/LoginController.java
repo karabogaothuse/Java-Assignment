@@ -1,6 +1,9 @@
 
 package com.bankingsystem.controller;
 
+import com.bankingsystem.database.CustomerDAO;
+import com.bankingsystem.database.AccountDAO;
+import com.bankingsystem.database.CustomerDAO.LoginDetails;
 import com.bankingsystem.model.Customer;
 
 import javax.crypto.SecretKeyFactory;
@@ -8,24 +11,29 @@ import javax.crypto.spec.PBEKeySpec;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.HashMap;
-import java.util.Locale;
-import java.util.Map;
 
-// Controller: Handles customer registration and login.
 public class LoginController {
 
-    private final Map<String, Customer> customers = new HashMap<>();
-    private final Map<String, String> passwordHashes = new HashMap<>();
-    private final Map<String, String> passwordSalts = new HashMap<>();
+    private final CustomerDAO customerDAO;
+    private final AccountDAO accountDAO;
 
     private static final int ITERATIONS = 120000;
     private static final int KEY_LENGTH = 256;
     private static final int SALT_LENGTH = 16;
 
     private final SecureRandom random = new SecureRandom();
+
+    public LoginController() {
+        this(new CustomerDAO(), new AccountDAO());
+    }
+
+    public LoginController(CustomerDAO customerDAO, AccountDAO accountDAO) {
+        this.customerDAO = customerDAO;
+        this.accountDAO = accountDAO;
+    }
 
     public Customer registerCustomer(
             String customerId,
@@ -42,14 +50,6 @@ public class LoginController {
             );
         }
 
-        String key = normalizeCustomerId(customerId);
-
-        if (customers.containsKey(key)) {
-            throw new IllegalArgumentException(
-                    "A customer with this ID already exists."
-            );
-        }
-
         Customer customer = new Customer(
                 customerId, firstName, surname,
                 address, phone, employed
@@ -63,11 +63,21 @@ public class LoginController {
                 hashPassword(password, salt)
         );
 
-        customers.put(key, customer);
-        passwordSalts.put(key, saltText);
-        passwordHashes.put(key, passwordHash);
+        try {
+            if (customerDAO.findById(customerId) != null) {
+                throw new IllegalArgumentException(
+                        "A customer with this ID already exists."
+                );
+            }
 
-        return customer;
+            customerDAO.create(customer, passwordHash, saltText);
+            return customer;
+
+        } catch (SQLException e) {
+            throw new IllegalStateException(
+                    "Could not register customer: " + e.getMessage(), e
+            );
+        }
     }
 
     public Customer login(String customerId, String password) {
@@ -77,27 +87,36 @@ public class LoginController {
             return null;
         }
 
-        String key = normalizeCustomerId(customerId);
+        try {
+            LoginDetails details = customerDAO.findLoginDetails(customerId);
 
-        Customer customer = customers.get(key);
+            if (details == null) {
+                return null;
+            }
 
-        if (customer == null) {
-            return null;
+            byte[] salt = Base64.getDecoder().decode(
+                    details.passwordSalt()
+            );
+
+            byte[] storedHash = Base64.getDecoder().decode(
+                    details.passwordHash()
+            );
+
+            byte[] enteredHash = hashPassword(password, salt);
+
+            if (!MessageDigest.isEqual(storedHash, enteredHash)) {
+                return null;
+            }
+
+            accountDAO.findByCustomer(details.customer());
+
+            return details.customer();
+
+        } catch (SQLException e) {
+            throw new IllegalStateException(
+                    "Could not log in: " + e.getMessage(), e
+            );
         }
-
-        byte[] salt = Base64.getDecoder().decode(passwordSalts.get(key));
-
-        byte[] storedHash = Base64.getDecoder().decode(
-                passwordHashes.get(key)
-        );
-
-        byte[] enteredHash = hashPassword(password, salt);
-
-        if (MessageDigest.isEqual(storedHash, enteredHash)) {
-            return customer;
-        }
-
-        return null;
     }
 
     private byte[] hashPassword(String password, byte[] salt) {
@@ -116,7 +135,6 @@ public class LoginController {
             return factory.generateSecret(specification).getEncoded();
 
         } catch (GeneralSecurityException e) {
-
             throw new IllegalStateException(
                     "Could not process the password.", e
             );
@@ -125,14 +143,5 @@ public class LoginController {
             specification.clearPassword();
             Arrays.fill(passwordCharacters, '\0');
         }
-    }
-
-    private String normalizeCustomerId(String customerId) {
-
-        if (customerId == null || customerId.isBlank()) {
-            throw new IllegalArgumentException("Customer ID is required.");
-        }
-
-        return customerId.trim().toLowerCase(Locale.ROOT);
     }
 }

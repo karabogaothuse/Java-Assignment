@@ -11,15 +11,23 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-// DAO: Handles transaction database operations.
 public class TransactionDAO {
 
-    public void create(String accountNumber,
-                       Transaction transaction) throws SQLException {
+    public void create(
+            String accountNumber, Transaction transaction) throws SQLException {
+
+        try (Connection connection = DatabaseConnection.getConnection()) {
+            create(connection, accountNumber, transaction);
+        }
+    }
+
+    public void create(
+            Connection connection,
+            String accountNumber,
+            Transaction transaction) throws SQLException {
 
         if (accountNumber == null || accountNumber.isBlank()
                 || transaction == null) {
-
             throw new IllegalArgumentException(
                     "Account number and transaction are required."
             );
@@ -33,8 +41,7 @@ public class TransactionDAO {
                 VALUES (?, ?, ?, ?, ?)
                 """;
 
-        try (Connection connection = DatabaseConnection.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
 
             statement.setString(1, accountNumber);
             statement.setString(2, transaction.getTransactionType());
@@ -63,19 +70,17 @@ public class TransactionDAO {
             statement.setString(1, accountNumber);
 
             try (ResultSet result = statement.executeQuery()) {
-
                 while (result.next()) {
 
-                    LocalDateTime transactionDate =
-                            LocalDateTime.parse(
-                                    result.getString("transaction_date")
-                            );
+                    LocalDateTime date = LocalDateTime.parse(
+                            result.getString("transaction_date")
+                    );
 
                     transactions.add(new Transaction(
                             result.getString("transaction_type"),
                             result.getDouble("amount"),
                             result.getString("description"),
-                            transactionDate
+                            date
                     ));
                 }
             }
@@ -84,8 +89,8 @@ public class TransactionDAO {
         return transactions;
     }
 
-    public boolean updateDescription(long transactionId,
-                                     String description) throws SQLException {
+    public boolean updateDescription(
+            long transactionId, String description) throws SQLException {
 
         if (description == null || description.isBlank()) {
             throw new IllegalArgumentException(
@@ -111,16 +116,12 @@ public class TransactionDAO {
 
     public boolean delete(long transactionId) throws SQLException {
 
-        String sql = """
-                DELETE FROM transactions
-                WHERE transaction_id = ?
-                """;
+        String sql = "DELETE FROM transactions WHERE transaction_id = ?";
 
         try (Connection connection = DatabaseConnection.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
 
             statement.setLong(1, transactionId);
-
             return statement.executeUpdate() == 1;
         }
     }
