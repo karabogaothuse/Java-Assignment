@@ -60,8 +60,7 @@ public class AccountView extends BorderPane {
                        Customer customer, Runnable onLogout) {
 
         this.accountController = Objects.requireNonNull(accountController);
-        this.customer = Objects.requireNonNull(customer);
-        this.onLogout = Objects.requireNonNull(onLogout);
+
 
         setPadding(new Insets(15));
 
