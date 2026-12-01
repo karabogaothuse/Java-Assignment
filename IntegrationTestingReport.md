@@ -82,7 +82,7 @@ Open investment account --> Expected: An investment account can be opened with a
 
 Investment withdrawal --> Expected: Account balance and transaction information are updated --> Observed: A BWP100 withdrawal changed the balance from BWP500 to BWP400. Pass.
 
-Cheque account employment rule --> Expected: Unemployed customers cannot open cheque accounts --> Observed: DEMO001 was not allowed to open a cheque account. Pass.
+Cheque account employment rule --> Expected: Unemployed customers cannot open cheque accounts --> Observed: DEMO001 was not allowed to open a cheque account. Pass
 
 Open cheque account --> Expected: An employed customer can open a cheque account --> Observed: DEMO008 successfully opened a cheque account after providing company details. Pass.
 
