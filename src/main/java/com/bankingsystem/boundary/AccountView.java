@@ -60,7 +60,8 @@ public class AccountView extends BorderPane {
                        Customer customer, Runnable onLogout) {
 
         this.accountController = Objects.requireNonNull(accountController);
-
+        this.customer = Objects.requireNonNull(customer);
+        this.onLogout = Objects.requireNonNull(onLogout);
 
         setPadding(new Insets(15));
 
@@ -209,7 +210,13 @@ public class AccountView extends BorderPane {
         Button withdrawButton = new Button("Withdraw");
         withdrawButton.setOnAction(event -> withdrawMoney());
 
-        HBox buttons = new HBox(10, depositButton, withdrawButton);
+        // Applies the monthly interest to the selected account.
+        Button interestButton = new Button("Apply Monthly Interest");
+        interestButton.setOnAction(event -> applyInterest());
+
+        HBox buttons = new HBox(
+                10, depositButton, withdrawButton, interestButton
+        );
 
         transactionList.setPlaceholder(
                 new Label("No transactions to display.")
@@ -345,6 +352,47 @@ public class AccountView extends BorderPane {
             messageLabel.setText("Withdrawal successful.");
 
             amountField.clear();
+            refreshAccountDetails(account);
+
+        } catch (RuntimeException e) {
+            messageLabel.setText(e.getMessage());
+        }
+    }
+
+    // Applies monthly interest to the selected account.
+    private void applyInterest() {
+
+        try {
+
+            Account account = getSelectedAccount();
+
+            if (account instanceof ChequeAccount) {
+                messageLabel.setText(
+                        "Cheque Accounts do not earn interest."
+                );
+                return;
+            }
+
+            double interest =
+                    accountController.applyMonthlyInterest(account);
+
+            if (interest == 0.0) {
+
+                messageLabel.setText(
+                        "No interest was added. It may already have been "
+                                + "applied this month or rounded to BWP 0.00."
+                );
+
+            } else {
+
+                messageLabel.setText(
+                        String.format(
+                                "Monthly interest added: BWP %.2f",
+                                interest
+                        )
+                );
+            }
+
             refreshAccountDetails(account);
 
         } catch (RuntimeException e) {
